@@ -69,11 +69,12 @@ const getAdminStats = asyncHandler(async (req, res) => {
 
 const listUsers = asyncHandler(async (req, res) => {
   let users = getAllUsers();
-  const { role, blocked, kycStatus, search, page, limit } = req.query;
+  const { role, blocked, kycStatus, plus, search, page, limit } = req.query;
 
   if (role) users = users.filter((u) => u.role === String(role));
   if (blocked !== undefined) users = users.filter((u) => String(u.isBlocked) === String(blocked));
   if (kycStatus) users = users.filter((u) => u.kycStatus === String(kycStatus));
+  if (plus !== undefined) users = users.filter((u) => String(Boolean(u.isPlusMember)) === String(plus));
   if (search) {
     const q = String(search).toLowerCase();
     users = users.filter(
@@ -159,6 +160,98 @@ const updateUserKycStatus = asyncHandler(async (req, res) => {
   });
 
   return sendResponse(res, 200, sanitizeUser(updated), `User KYC marked as ${status}`);
+});
+
+const updateUserPlusMembership = asyncHandler(async (req, res) => {
+  const user = findUserById(req.params.userId);
+  if (!user) {
+    throw new ApiError(404, 'User not found');
+  }
+  if (user.role === 'admin') {
+    throw new ApiError(400, 'Cannot modify membership on an admin account');
+  }
+
+  const {
+    isPlusMember,
+    planId = 'monthly',
+    durationDays,
+    extend = false,
+  } = req.body || {};
+
+  if (typeof isPlusMember !== 'boolean') {
+    throw new ApiError(400, 'isPlusMember (boolean) is required');
+  }
+
+  if (!isPlusMember) {
+    const updated = updateUser(user.id, {
+      isPlusMember: false,
+      plusPlan: null,
+      plusExpiresAt: null,
+    });
+    logAdminAction(req.user, 'PLUS_REVOKED', user.id);
+    addNotification({
+      id: generateId('n'),
+      userId: user.id,
+      title: 'OnePay Plus Revoked',
+      message: 'Your OnePay Plus membership has ended. Standard ₹1,00,000 daily UPI limit applies.',
+      timeAgo: 'Just now',
+      category: 'system',
+      colorHex: '#D98E04',
+      isUnread: true,
+      createdAt: new Date().toISOString(),
+    });
+    return sendResponse(
+      res,
+      200,
+      sanitizeUser(updated),
+      `${user.name}'s OnePay Plus membership revoked`
+    );
+  }
+
+  const normalizedPlan = planId === 'annual' ? 'annual' : 'monthly';
+  const defaultDays = normalizedPlan === 'annual' ? 365 : 30;
+  const days =
+    durationDays !== undefined && Number.isFinite(Number(durationDays))
+      ? Math.min(3650, Math.max(1, Math.round(Number(durationDays))))
+      : defaultDays;
+
+  const existingValidMs =
+    extend && user.isPlusMember && user.plusExpiresAt
+      ? Math.max(Date.now(), new Date(user.plusExpiresAt).getTime())
+      : Date.now();
+  const plusExpiresAt = new Date(existingValidMs + days * 24 * 60 * 60 * 1000).toISOString();
+
+  const updated = updateUser(user.id, {
+    isPlusMember: true,
+    plusPlan: normalizedPlan,
+    plusExpiresAt,
+  });
+
+  const actionName = extend && user.isPlusMember ? 'PLUS_EXTENDED' : 'PLUS_GRANTED';
+  logAdminAction(req.user, actionName, user.id, {
+    planId: normalizedPlan,
+    durationDays: days,
+    plusExpiresAt,
+  });
+
+  addNotification({
+    id: generateId('n'),
+    userId: user.id,
+    title: 'OnePay Plus Activated!',
+    message: `Admin activated your ${normalizedPlan === 'annual' ? 'Annual' : 'Monthly'} OnePay Plus plan (${days} days) with ₹2,00,000 daily UPI limit.`,
+    timeAgo: 'Just now',
+    category: 'promo',
+    colorHex: '#5F259F',
+    isUnread: true,
+    createdAt: new Date().toISOString(),
+  });
+
+  return sendResponse(
+    res,
+    200,
+    sanitizeUser(updated),
+    `${user.name} updated to OnePay Plus (${normalizedPlan}, ${days} days)`
+  );
 });
 
 const listAllTransactions = asyncHandler(async (req, res) => {
@@ -292,6 +385,7 @@ module.exports = {
   getUserDetail,
   toggleUserBlock,
   updateUserKycStatus,
+  updateUserPlusMembership,
   listAllTransactions,
   listAllTickets,
   updateSupportTicket,

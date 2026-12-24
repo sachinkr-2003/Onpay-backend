@@ -28,7 +28,11 @@ function getDailyTransferTotal(userId) {
 }
 
 function getDailyUpiLimit(user) {
-  return user.isPlusMember ? 200000 : 100000;
+  const activePlus = Boolean(
+    user.isPlusMember &&
+      (!user.plusExpiresAt || new Date(user.plusExpiresAt).getTime() > Date.now())
+  );
+  return activePlus ? 200000 : 100000;
 }
 
 function parseUpiQrPayload(qrData = '') {

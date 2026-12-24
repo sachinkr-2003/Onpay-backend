@@ -5,6 +5,7 @@ const {
   getUserDetail,
   toggleUserBlock,
   updateUserKycStatus,
+  updateUserPlusMembership,
   listAllTransactions,
   listAllTickets,
   updateSupportTicket,
@@ -25,6 +26,7 @@ router.get('/users', listUsers);
 router.get('/users/:userId', getUserDetail);
 router.patch('/users/:userId/toggle-block', toggleUserBlock);
 router.patch('/users/:userId/kyc', updateUserKycStatus);
+router.patch('/users/:userId/plus', updateUserPlusMembership);
 router.get('/transactions', listAllTransactions);
 router.get('/tickets', listAllTickets);
 router.patch('/tickets/:ticketId', updateSupportTicket);

@@ -2,7 +2,7 @@ const fs = require('fs');
 const path = require('path');
 const { MongoClient } = require('mongodb');
 const env = require('./env');
-const { createSeedData } = require('../data/seed');
+const { createSeedData, createCleanSeedData } = require('../data/seed');
 
 const COLLECTION_NAMES = [
   'users',
@@ -82,6 +82,10 @@ function enqueueMongoSync(forceAll = false) {
   return syncQueue;
 }
 
+async function buildInitialDataset() {
+  return env.seedDemoData ? createSeedData() : createCleanSeedData();
+}
+
 async function initDatabase() {
   const useLocalOnly = env.useLocalStoreOnly;
 
@@ -96,9 +100,9 @@ async function initDatabase() {
 
       const userCount = await mongoDb.collection('users').countDocuments();
       if (userCount === 0) {
-        memoryStore = hydrateCollections(await createSeedData());
+        memoryStore = hydrateCollections(await buildInitialDataset());
         await syncCollectionsToMongo(true);
-        console.log(`[OnePay DB] Connected to MongoDB (${env.mongoDbName}) & seeded initial data.`);
+        console.log(`[OnePay DB] Connected to MongoDB (${env.mongoDbName}) & initialized clean store.`);
       } else {
         const loaded = {};
         await Promise.all(
@@ -136,7 +140,7 @@ async function initDatabase() {
     return memoryStore;
   }
 
-  memoryStore = hydrateCollections(await createSeedData());
+  memoryStore = hydrateCollections(await buildInitialDataset());
   saveDatabase();
   return memoryStore;
 }
@@ -172,7 +176,7 @@ async function closeDatabase() {
 }
 
 async function resetDatabase() {
-  memoryStore = hydrateCollections(await createSeedData());
+  memoryStore = hydrateCollections(await buildInitialDataset());
   if (mongoDb) {
     await enqueueMongoSync(true);
     return memoryStore;

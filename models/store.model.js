@@ -20,7 +20,32 @@ function findUserByEmail(email) {
 function findUserByUpiId(upiId) {
   const db = getDatabase();
   const normalized = String(upiId || '').trim().toLowerCase();
-  return db.users.find((u) => u.upiId.toLowerCase() === normalized) || null;
+  if (!normalized) return null;
+
+  const exact = db.users.find((u) => String(u.upiId || '').toLowerCase() === normalized);
+  if (exact) return exact;
+
+  const [localPart, domainPart] = normalized.split('@');
+  const isOnePayDomain = !domainPart || domainPart === 'onepay' || domainPart === 'onpay';
+  if (!isOnePayDomain || !localPart) return null;
+
+  const localDigits = localPart.replace(/\D/g, '');
+  const phone10 = localDigits.length >= 10 ? localDigits.slice(-10) : '';
+
+  return (
+    db.users.find((u) => {
+      const userUpi = String(u.upiId || '').toLowerCase();
+      const [uLocal, uDomain] = userUpi.split('@');
+      if (uLocal && uLocal === localPart && (!uDomain || uDomain === 'onepay' || uDomain === 'onpay')) {
+        return true;
+      }
+      if (phone10.length === 10) {
+        const userPhone = String(u.phone || '').replace(/\D/g, '').slice(-10);
+        if (userPhone === phone10) return true;
+      }
+      return false;
+    }) || null
+  );
 }
 
 function findUserByReferralCode(code) {

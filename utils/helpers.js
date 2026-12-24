@@ -1,16 +1,21 @@
+let txSequence = 0;
+
 function generateTransactionId() {
   const now = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
+  const pad = (n, len = 2) => String(n).padStart(len, '0');
+  const yy = String(now.getFullYear()).slice(-2);
   const stamp = [
-    now.getFullYear(),
+    yy,
     pad(now.getMonth() + 1),
     pad(now.getDate()),
     pad(now.getHours()),
     pad(now.getMinutes()),
     pad(now.getSeconds()),
   ].join('');
-  const suffix = String(Math.floor(100 + Math.random() * 900));
-  return `ONP${stamp}${suffix}`;
+  txSequence = (txSequence + 1) % 1000;
+  const seq = pad(txSequence, 3);
+  const rand = String(Math.floor(100 + Math.random() * 900));
+  return `ONE${stamp}${seq}${rand}`;
 }
 
 function generateId(prefix = 'id') {

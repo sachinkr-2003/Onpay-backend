@@ -18,6 +18,7 @@ const env = {
   rateLimitMax: Number(process.env.RATE_LIMIT_MAX) || 300,
   mongoUri: process.env.MONGO_URI || '',
   mongoDbName: process.env.MONGO_DB_NAME || 'onepay',
+  seedDemoData: process.env.SEED_DEMO_DATA === 'true',
   useLocalStoreOnly: process.env.USE_LOCAL_STORE_ONLY === 'true',
   dataFile: path.resolve(__dirname, '..', process.env.DATA_FILE || './data/store.json'),
 };

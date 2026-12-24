@@ -1,9 +1,64 @@
 const bcrypt = require('bcryptjs');
 
-async function createSeedData() {
-  const userPasswordHash = await bcrypt.hash('OnPay@123', 10);
+async function buildAdminUser() {
   const adminPasswordHash = await bcrypt.hash('Admin@123', 10);
   const upiPinHash = await bcrypt.hash('1234', 10);
+  return {
+    id: 'usr_admin_001',
+    name: 'ONEPAY Admin',
+    initials: 'OA',
+    email: 'admin@onepay.in',
+    phone: '+91 99999 00000',
+    upiId: 'admin@onepay',
+    referralCode: 'ONEPAYADMIN',
+    referredBy: null,
+    role: 'admin',
+    passwordHash: adminPasswordHash,
+    upiPinHash,
+    walletBalance: 0,
+    upiLiteBalance: 0,
+    isUpiLiteEnabled: false,
+    isBalanceHidden: false,
+    isDarkMode: false,
+    isPlusMember: true,
+    plusPlan: 'annual',
+    plusExpiresAt: null,
+    biometricLock: false,
+    paymentAlerts: true,
+    promoAlerts: false,
+    selectedLanguage: 'English',
+    kycStatus: 'verified',
+    kycDetails: null,
+    isBlocked: false,
+    createdAt: '2026-12-01T09:00:00.000Z',
+  };
+}
+
+async function createCleanSeedData() {
+  const adminUser = await buildAdminUser();
+  return {
+    users: [adminUser],
+    refreshTokens: [],
+    passwordResetOtps: [],
+    idempotencyKeys: [],
+    bankAccounts: [],
+    contacts: [],
+    transactions: [],
+    paymentRequests: [],
+    notifications: [],
+    rewards: [],
+    giftCardVouchers: [],
+    insurancePolicies: [],
+    supportTickets: [],
+    disputes: [],
+    auditLogs: [],
+  };
+}
+
+async function createSeedData() {
+  const userPasswordHash = await bcrypt.hash('OnPay@123', 10);
+  const upiPinHash = await bcrypt.hash('1234', 10);
+  const adminUser = await buildAdminUser();
 
   return {
     users: [
@@ -75,35 +130,7 @@ async function createSeedData() {
         isBlocked: false,
         createdAt: '2026-12-02T10:00:00.000Z',
       },
-      {
-        id: 'usr_admin_001',
-        name: 'ONEPAY Admin',
-        initials: 'OA',
-        email: 'admin@onepay.in',
-        phone: '+91 99999 00000',
-        upiId: 'admin@onepay',
-        referralCode: 'ONEPAYADMIN',
-        referredBy: null,
-        role: 'admin',
-        passwordHash: adminPasswordHash,
-        upiPinHash,
-        walletBalance: 0,
-        upiLiteBalance: 0,
-        isUpiLiteEnabled: false,
-        isBalanceHidden: false,
-        isDarkMode: false,
-        isPlusMember: true,
-        plusPlan: 'annual',
-        plusExpiresAt: null,
-        biometricLock: false,
-        paymentAlerts: true,
-        promoAlerts: false,
-        selectedLanguage: 'English',
-        kycStatus: 'verified',
-        kycDetails: null,
-        isBlocked: false,
-        createdAt: '2026-12-01T09:00:00.000Z',
-      },
+      adminUser,
     ],
     refreshTokens: [],
     passwordResetOtps: [],
@@ -445,4 +472,4 @@ async function createSeedData() {
   };
 }
 
-module.exports = { createSeedData };
+module.exports = { createSeedData, createCleanSeedData };
