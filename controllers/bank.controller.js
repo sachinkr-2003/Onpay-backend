@@ -1,6 +1,7 @@
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const { sendResponse } = require('../utils/ApiResponse');
+const { flushDatabase } = require('../config/db');
 const { generateId } = require('../utils/helpers');
 const {
   getUserBanks,
@@ -59,6 +60,7 @@ const syncBanksByPhone = asyncHandler(async (req, res) => {
     }
   }
 
+  await flushDatabase();
   return sendResponse(
     res,
     200,
@@ -93,6 +95,7 @@ const createBank = asyncHandler(async (req, res) => {
     accentColorHex,
   });
 
+  await flushDatabase();
   return sendResponse(res, 201, bank, 'Bank account linked successfully');
 });
 

@@ -1,9 +1,10 @@
 const bcrypt = require('bcryptjs');
 const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
-const { getInitials, generateId, generateTransactionId, formatOnPayDate } = require('../utils/helpers');
+const { flushDatabase } = require('../config/db');
+const { getInitials, generateId } = require('../utils/helpers');
 const { signAccessToken, generateRefreshToken } = require('./token.service');
-const { discoverBanksForPhone, normalizePhone10 } = require('./bankDiscovery.service');
+const { normalizePhone10 } = require('./bankDiscovery.service');
 const {
   sanitizeUser,
   findUserById,
@@ -18,9 +19,6 @@ const {
   savePasswordResetOtp,
   findPasswordResetOtp,
   markOtpUsed,
-  getUserBanks,
-  addBank,
-  insertTransaction,
   addNotification,
   addReward,
 } = require('../models/store.model');
@@ -100,48 +98,13 @@ async function registerUser({ name, email, phone, password, upiPin = '1234', ref
     createdAt: new Date().toISOString(),
   });
 
-  const discovered = discoverBanksForPhone(phone);
-  const phone10 = normalizePhone10(phone);
-  discovered.forEach((b, idx) => {
-    const bankId = generateId('bank');
-    addBank({
-      id: bankId,
-      userId: id,
-      phone: phone10,
-      bankName: b.bankName,
-      accountLast4: b.accountLast4,
-      ifsc: b.ifsc,
-      accountType: b.accountType,
-      balance: b.balance,
-      isPrimary: idx === 0,
-      accentColorHex: b.accentColorHex,
-    });
-    insertTransaction({
-      id: generateTransactionId(),
-      userId: id,
-      title: `${b.bankName} Opening Credit`,
-      dateTime: formatOnPayDate(),
-      amount: b.balance,
-      type: 'receive',
-      category: 'bank_credit',
-      partyName: b.bankName,
-      upiId: `${b.accountLast4}@${b.ifsc.slice(0, 4).toLowerCase()}`,
-      status: 'Success',
-      bankId,
-      paymentMethod: `${b.bankName} •••• ${b.accountLast4}`,
-      utrNumber: String(Math.floor(100000000000 + Math.random() * 900000000000)),
-      note: 'Account Opening / NEFT Credit',
-      createdAt: new Date(Date.now() - idx * 3600000).toISOString(),
-    });
-  });
-
   addNotification({
     id: generateId('n'),
     userId: id,
-    title: 'Welcome to ONEPAY!',
+    title: 'Welcome to OnePay!',
     message: referrer
-      ? `${discovered.length} bank account(s) linked to ${phone10} + ₹100 referral bonus unlocked.`
-      : `${discovered.length} bank account(s) discovered & linked to ${phone10}.`,
+      ? 'Account created + ₹100 referral bonus unlocked. Add a bank account when ready.'
+      : 'Account created! Link your bank account from Bank Accounts to start bank transfers.',
     timeAgo: 'Just now',
     category: 'system',
     colorHex: '#5F259F',
@@ -173,6 +136,7 @@ async function registerUser({ name, email, phone, password, upiPin = '1234', ref
   }
 
   const tokens = issueAuthSession(newUser);
+  await flushDatabase();
   return { user: sanitizeUser(newUser), ...tokens };
 }
 
@@ -190,31 +154,8 @@ async function loginUser({ identifier, password }) {
     throw new ApiError(401, 'Invalid credentials');
   }
 
-  // Ensure all bank accounts linked to user's phone are discovered
-  const existingBanks = getUserBanks(user.id);
-  const discovered = discoverBanksForPhone(user.phone);
-  const phone10 = normalizePhone10(user.phone);
-  for (const item of discovered) {
-    const exists = existingBanks.some(
-      (b) => b.bankName === item.bankName && b.accountLast4 === item.accountLast4
-    );
-    if (!exists) {
-      addBank({
-        id: generateId('bank'),
-        userId: user.id,
-        phone: phone10,
-        bankName: item.bankName,
-        accountLast4: item.accountLast4,
-        ifsc: item.ifsc,
-        accountType: item.accountType,
-        balance: item.balance,
-        isPrimary: existingBanks.length === 0,
-        accentColorHex: item.accentColorHex,
-      });
-    }
-  }
-
   const tokens = issueAuthSession(user);
+  await flushDatabase();
   return { user: sanitizeUser(user), ...tokens };
 }
 

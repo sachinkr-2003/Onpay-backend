@@ -1,5 +1,5 @@
 const ApiError = require('../utils/ApiError');
-const { saveDatabase } = require('../config/db');
+const { saveDatabase, flushDatabase } = require('../config/db');
 const {
   generateTransactionId,
   generateId,
@@ -270,6 +270,7 @@ async function executePayment({
     saveIdempotencyRecord(user.id, idempotencyKey, responsePayload);
   }
 
+  await flushDatabase();
   return responsePayload;
 }
 

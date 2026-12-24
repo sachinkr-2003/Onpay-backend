@@ -26,20 +26,22 @@ function findUserByUpiId(upiId) {
   if (exact) return exact;
 
   const [localPart, domainPart] = normalized.split('@');
-  const isOnePayDomain = !domainPart || domainPart === 'onepay' || domainPart === 'onpay';
-  if (!isOnePayDomain || !localPart) return null;
+  if (!localPart) return null;
 
+  const isOnePayDomain = !domainPart || domainPart === 'onepay' || domainPart === 'onpay';
   const localDigits = localPart.replace(/\D/g, '');
   const phone10 = localDigits.length >= 10 ? localDigits.slice(-10) : '';
 
   return (
     db.users.find((u) => {
-      const userUpi = String(u.upiId || '').toLowerCase();
-      const [uLocal, uDomain] = userUpi.split('@');
-      if (uLocal && uLocal === localPart && (!uDomain || uDomain === 'onepay' || uDomain === 'onpay')) {
-        return true;
+      if (isOnePayDomain) {
+        const userUpi = String(u.upiId || '').toLowerCase();
+        const [uLocal, uDomain] = userUpi.split('@');
+        if (uLocal && uLocal === localPart && (!uDomain || uDomain === 'onepay' || uDomain === 'onpay')) {
+          return true;
+        }
       }
-      if (phone10.length === 10) {
+      if (phone10.length === 10 && localDigits.length === localPart.length) {
         const userPhone = String(u.phone || '').replace(/\D/g, '').slice(-10);
         if (userPhone === phone10) return true;
       }
