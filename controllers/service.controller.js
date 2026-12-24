@@ -1,7 +1,7 @@
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const { sendResponse } = require('../utils/ApiResponse');
-const { saveDatabase } = require('../config/db');
+const { saveDatabase, flushDatabase } = require('../config/db');
 const { generateId, roundAmount } = require('../utils/helpers');
 const { executePayment } = require('../services/payment.service');
 const {
@@ -25,6 +25,9 @@ const {
   findRewardById,
   addSupportTicket,
   getSupportTickets,
+  getAppSettings,
+  syncUserPlusStatus,
+  getMobileTransactionQuota,
 } = require('../models/store.model');
 
 const getServiceCatalog = asyncHandler(async (req, res) => {
@@ -214,20 +217,46 @@ const listMyInsurancePolicies = asyncHandler(async (req, res) => {
   return sendResponse(res, 200, policies, 'Insurance policies fetched');
 });
 
+function buildDynamicPlusPlans(settings) {
+  return [
+    {
+      id: 'monthly',
+      name: 'OnePay Plus Monthly',
+      price: Number(settings.monthlyPrice ?? 99),
+      durationDays: Number(settings.monthlyDurationDays ?? 30),
+      badge: '1 Month Plan',
+    },
+    {
+      id: 'annual',
+      name: 'OnePay Plus Annual',
+      price: Number(settings.annualPrice ?? 799),
+      durationDays: Number(settings.annualDurationDays ?? 365),
+      badge: 'Best Value',
+    },
+  ];
+}
+
 const getPlusPlans = asyncHandler(async (req, res) => {
+  const activeUser = syncUserPlusStatus(req.user);
+  const settings = getAppSettings();
+  const quota = getMobileTransactionQuota(activeUser);
+  const plans = buildDynamicPlusPlans(settings);
+
   return sendResponse(
     res,
     200,
     {
-      isPlusMember: req.user.isPlusMember,
-      currentPlan: req.user.plusPlan || null,
-      expiresAt: req.user.plusExpiresAt || null,
-      plans: PLUS_PLANS,
+      isPlusMember: activeUser.isPlusMember,
+      currentPlan: activeUser.plusPlan || null,
+      expiresAt: activeUser.plusExpiresAt || null,
+      plans,
+      quota,
+      settings,
       benefits: [
+        'Unlimited Monthly Transactions (No 3-Tx Cap)',
         '₹2,00,000 Daily UPI Limit',
         'Flat 2% Assured Cashback on Recharges, Bills & Gift Cards',
         'Priority VIP Support 24x7',
-        'Exclusive Partner Brand Vouchers',
       ],
     },
     'OnePay Plus plans fetched'
@@ -235,28 +264,39 @@ const getPlusPlans = asyncHandler(async (req, res) => {
 });
 
 const activatePlusMembership = asyncHandler(async (req, res) => {
+  const activeUser = syncUserPlusStatus(req.user);
+  const settings = getAppSettings();
+  const plans = buildDynamicPlusPlans(settings);
   const planId = req.body.planId === 'annual' ? 'annual' : 'monthly';
-  const plan = PLUS_PLANS.find((p) => p.id === planId);
+  const plan = plans.find((p) => p.id === planId) || plans[0];
+  const primaryBank = getPrimaryBank(activeUser.id);
+  const useWallet = req.body.useWallet !== undefined ? Boolean(req.body.useWallet) : !primaryBank;
 
   const result = await executePayment({
-    user: req.user,
+    user: activeUser,
     amount: plan.price,
     type: 'send',
     category: 'membership',
     title: plan.name,
     partyName: 'OnePay Plus',
     upiId: 'plus@onepay',
+    bankId: req.body.bankId,
     pin: req.body.pin || '1234',
-    useWallet: Boolean(req.body.useWallet),
+    useWallet,
   });
 
-  const expiresAt = new Date(Date.now() + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
-  updateUser(req.user.id, {
+  const baseMs =
+    activeUser.isPlusMember && activeUser.plusExpiresAt
+      ? Math.max(Date.now(), new Date(activeUser.plusExpiresAt).getTime())
+      : Date.now();
+  const expiresAt = new Date(baseMs + plan.durationDays * 24 * 60 * 60 * 1000).toISOString();
+  updateUser(activeUser.id, {
     isPlusMember: true,
     plusPlan: plan.id,
     plusExpiresAt: expiresAt,
   });
 
+  await flushDatabase();
   return sendResponse(
     res,
     200,

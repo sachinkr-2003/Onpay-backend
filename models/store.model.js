@@ -1,4 +1,15 @@
 const { getDatabase, saveDatabase } = require('../config/db');
+const { generateId } = require('../utils/helpers');
+
+const DEFAULT_APP_SETTINGS = {
+  id: 'global',
+  freeTransactionLimit: 3,
+  monthlyPrice: 99,
+  monthlyDurationDays: 30,
+  annualPrice: 799,
+  annualDurationDays: 365,
+  enforcePremiumGate: true,
+};
 
 function sanitizeUser(user) {
   if (!user) return null;
@@ -410,6 +421,109 @@ function getAuditLogs() {
   return db.auditLogs;
 }
 
+function getAppSettings() {
+  const db = getDatabase();
+  const current = Array.isArray(db.appSettings) && db.appSettings.length > 0 ? db.appSettings[0] : null;
+  return {
+    ...DEFAULT_APP_SETTINGS,
+    ...(current || {}),
+  };
+}
+
+function updateAppSettings(updates = {}) {
+  const db = getDatabase();
+  if (!Array.isArray(db.appSettings)) {
+    db.appSettings = [];
+  }
+  const merged = {
+    ...getAppSettings(),
+    ...updates,
+    id: 'global',
+    updatedAt: new Date().toISOString(),
+  };
+  if (db.appSettings.length === 0) {
+    db.appSettings.push(merged);
+  } else {
+    db.appSettings[0] = merged;
+  }
+  saveDatabase();
+  return merged;
+}
+
+function normalizePhoneDigits10(phone = '') {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+function hasActivePlus(user) {
+  if (!user || !user.isPlusMember) return false;
+  if (!user.plusExpiresAt) return true;
+  return new Date(user.plusExpiresAt).getTime() > Date.now();
+}
+
+function syncUserPlusStatus(user) {
+  if (!user) return user;
+  if (user.isPlusMember && user.plusExpiresAt && new Date(user.plusExpiresAt).getTime() <= Date.now()) {
+    const updated = updateUser(user.id, {
+      isPlusMember: false,
+      plusPlan: null,
+      plusExpiresAt: null,
+    });
+    addNotification({
+      id: generateId('n'),
+      userId: user.id,
+      title: 'Premium Membership Expired',
+      message:
+        'Your 1-month OnePay Plus plan has ended. Renew Premium to continue unlimited transactions.',
+      timeAgo: 'Just now',
+      category: 'system',
+      colorHex: '#D98E04',
+      isUnread: true,
+      createdAt: new Date().toISOString(),
+    });
+    return updated;
+  }
+  return user;
+}
+
+function getMobileTransactionQuota(user) {
+  const syncedUser = syncUserPlusStatus(user);
+  const settings = getAppSettings();
+  const freeLimit = Math.max(0, Number(settings.freeTransactionLimit ?? 3));
+  const db = getDatabase();
+  const phone10 = normalizePhoneDigits10(syncedUser?.phone || '');
+  const matchingUserIds = new Set([syncedUser?.id].filter(Boolean));
+
+  if (phone10.length === 10) {
+    for (const u of db.users) {
+      if (normalizePhoneDigits10(u.phone) === phone10) {
+        matchingUserIds.add(u.id);
+      }
+    }
+  }
+
+  const usedCount = db.transactions.filter(
+    (t) =>
+      matchingUserIds.has(t.userId) &&
+      t.type !== 'receive' &&
+      t.category !== 'membership' &&
+      t.category !== 'plus_upgrade'
+  ).length;
+
+  const isPlusActive = hasActivePlus(syncedUser);
+  const remainingCount = isPlusActive ? null : Math.max(0, freeLimit - usedCount);
+  const premiumRequired = Boolean(settings.enforcePremiumGate) && !isPlusActive && usedCount >= freeLimit;
+
+  return {
+    phone10,
+    freeLimit,
+    usedCount,
+    remainingCount,
+    isPlusActive,
+    premiumRequired,
+  };
+}
+
 module.exports = {
   sanitizeUser,
   findUserById,
@@ -465,4 +579,9 @@ module.exports = {
   getDisputes,
   addAuditLog,
   getAuditLogs,
+  getAppSettings,
+  updateAppSettings,
+  hasActivePlus,
+  syncUserPlusStatus,
+  getMobileTransactionQuota,
 };

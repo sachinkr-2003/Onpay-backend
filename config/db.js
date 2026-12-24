@@ -20,6 +20,7 @@ const COLLECTION_NAMES = [
   'supportTickets',
   'disputes',
   'auditLogs',
+  'appSettings',
 ];
 
 let memoryStore = null;

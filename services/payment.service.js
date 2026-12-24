@@ -17,6 +17,10 @@ const {
   updateUser,
   findIdempotencyRecord,
   saveIdempotencyRecord,
+  getAppSettings,
+  syncUserPlusStatus,
+  getMobileTransactionQuota,
+  hasActivePlus,
 } = require('../models/store.model');
 const { verifyUpiPin } = require('./auth.service');
 
@@ -28,11 +32,7 @@ function getDailyTransferTotal(userId) {
 }
 
 function getDailyUpiLimit(user) {
-  const activePlus = Boolean(
-    user.isPlusMember &&
-      (!user.plusExpiresAt || new Date(user.plusExpiresAt).getTime() > Date.now())
-  );
-  return activePlus ? 200000 : 100000;
+  return hasActivePlus(user) ? 200000 : 100000;
 }
 
 function parseUpiQrPayload(qrData = '') {
@@ -96,14 +96,29 @@ async function executePayment({
     }
   }
 
+  const activeUser = syncUserPlusStatus(user);
   const numericAmount = roundAmount(amount);
   if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
     throw new ApiError(400, 'Amount must be greater than zero');
   }
 
-  if (type !== 'receive') {
-    const dailyUsed = getDailyTransferTotal(user.id);
-    const dailyLimit = getDailyUpiLimit(user);
+  const isMembershipPayment =
+    category === 'membership' ||
+    category === 'plus_upgrade' ||
+    String(upiId || '').trim().toLowerCase() === 'plus@onepay';
+
+  if (type !== 'receive' && !isMembershipPayment) {
+    const quota = getMobileTransactionQuota(activeUser);
+    const settings = getAppSettings();
+    if (quota.premiumRequired) {
+      throw new ApiError(
+        402,
+        `Free limit of ${quota.freeLimit} transactions used for this mobile number. Activate 1-month Premium (₹${settings.monthlyPrice}) to continue.`
+      );
+    }
+
+    const dailyUsed = getDailyTransferTotal(activeUser.id);
+    const dailyLimit = getDailyUpiLimit(activeUser);
     if (dailyUsed + numericAmount > dailyLimit) {
       throw new ApiError(
         400,

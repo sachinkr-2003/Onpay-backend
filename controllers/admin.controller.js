@@ -1,7 +1,7 @@
 const asyncHandler = require('../utils/asyncHandler');
 const ApiError = require('../utils/ApiError');
 const { sendResponse } = require('../utils/ApiResponse');
-const { resetDatabase, saveDatabase } = require('../config/db');
+const { resetDatabase, saveDatabase, flushDatabase } = require('../config/db');
 const { generateId, paginate, roundAmount } = require('../utils/helpers');
 const {
   getAllUsers,
@@ -19,6 +19,10 @@ const {
   addNotification,
   addAuditLog,
   getAuditLogs,
+  getAppSettings,
+  updateAppSettings,
+  syncUserPlusStatus,
+  getMobileTransactionQuota,
 } = require('../models/store.model');
 
 function logAdminAction(adminUser, action, targetId, metadata = {}) {
@@ -34,10 +38,12 @@ function logAdminAction(adminUser, action, targetId, metadata = {}) {
 }
 
 const getAdminStats = asyncHandler(async (req, res) => {
-  const users = getAllUsers().filter((u) => u.role === 'user');
+  const rawUsers = getAllUsers().filter((u) => u.role === 'user');
+  const users = rawUsers.map((u) => sanitizeUser(syncUserPlusStatus(u)));
   const transactions = getAllTransactions();
   const tickets = getSupportTickets();
   const disputes = getDisputes();
+  const settings = getAppSettings();
 
   const totalVolume = roundAmount(
     transactions.reduce((sum, tx) => sum + Number(tx.amount || 0), 0)
@@ -62,13 +68,26 @@ const getAdminStats = asyncHandler(async (req, res) => {
       volumeByCategory,
       openTickets: tickets.filter((t) => t.status !== 'Resolved').length,
       openDisputes: disputes.filter((d) => d.status === 'Open').length,
+      premiumSettings: settings,
     },
     'Admin overview stats fetched'
   );
 });
 
+function enrichAdminUser(user) {
+  const synced = syncUserPlusStatus(user) || user;
+  const quota = getMobileTransactionQuota(synced);
+  return {
+    ...sanitizeUser(synced),
+    freeTxUsed: quota.usedCount,
+    freeTxLimit: quota.freeLimit,
+    freeTxRemaining: quota.remainingCount,
+    premiumRequired: quota.premiumRequired,
+  };
+}
+
 const listUsers = asyncHandler(async (req, res) => {
-  let users = getAllUsers();
+  let users = getAllUsers().map(enrichAdminUser);
   const { role, blocked, kycStatus, plus, search, page, limit } = req.query;
 
   if (role) users = users.filter((u) => u.role === String(role));
@@ -208,8 +227,12 @@ const updateUserPlusMembership = asyncHandler(async (req, res) => {
     );
   }
 
+  const settings = getAppSettings();
   const normalizedPlan = planId === 'annual' ? 'annual' : 'monthly';
-  const defaultDays = normalizedPlan === 'annual' ? 365 : 30;
+  const defaultDays =
+    normalizedPlan === 'annual'
+      ? Number(settings.annualDurationDays ?? 365)
+      : Number(settings.monthlyDurationDays ?? 30);
   const days =
     durationDays !== undefined && Number.isFinite(Number(durationDays))
       ? Math.min(3650, Math.max(1, Math.round(Number(durationDays))))
@@ -246,12 +269,90 @@ const updateUserPlusMembership = asyncHandler(async (req, res) => {
     createdAt: new Date().toISOString(),
   });
 
+  await flushDatabase();
   return sendResponse(
     res,
     200,
-    sanitizeUser(updated),
+    enrichAdminUser(updated),
     `${user.name} updated to OnePay Plus (${normalizedPlan}, ${days} days)`
   );
+});
+
+const getPremiumSettings = asyncHandler(async (req, res) => {
+  const settings = getAppSettings();
+  const customers = getAllUsers()
+    .filter((u) => u.role === 'user')
+    .map(enrichAdminUser);
+
+  return sendResponse(
+    res,
+    200,
+    {
+      settings,
+      summary: {
+        totalCustomers: customers.length,
+        activePlusCount: customers.filter((u) => u.isPlusMember).length,
+        blockedByQuotaCount: customers.filter((u) => u.premiumRequired).length,
+      },
+    },
+    'Premium settings fetched'
+  );
+});
+
+const updatePremiumSettings = asyncHandler(async (req, res) => {
+  const {
+    freeTransactionLimit,
+    monthlyPrice,
+    monthlyDurationDays,
+    annualPrice,
+    annualDurationDays,
+    enforcePremiumGate,
+  } = req.body;
+
+  const updates = {};
+  if (freeTransactionLimit !== undefined) {
+    const val = Math.round(Number(freeTransactionLimit));
+    if (!Number.isFinite(val) || val < 0 || val > 500) {
+      throw new ApiError(400, 'freeTransactionLimit must be between 0 and 500');
+    }
+    updates.freeTransactionLimit = val;
+  }
+  if (monthlyPrice !== undefined) {
+    const val = roundAmount(monthlyPrice);
+    if (!Number.isFinite(val) || val <= 0 || val > 50000) {
+      throw new ApiError(400, 'monthlyPrice must be greater than 0');
+    }
+    updates.monthlyPrice = val;
+  }
+  if (monthlyDurationDays !== undefined) {
+    const val = Math.round(Number(monthlyDurationDays));
+    if (!Number.isFinite(val) || val < 1 || val > 365) {
+      throw new ApiError(400, 'monthlyDurationDays must be between 1 and 365');
+    }
+    updates.monthlyDurationDays = val;
+  }
+  if (annualPrice !== undefined) {
+    const val = roundAmount(annualPrice);
+    if (!Number.isFinite(val) || val <= 0 || val > 100000) {
+      throw new ApiError(400, 'annualPrice must be greater than 0');
+    }
+    updates.annualPrice = val;
+  }
+  if (annualDurationDays !== undefined) {
+    const val = Math.round(Number(annualDurationDays));
+    if (!Number.isFinite(val) || val < 1 || val > 3650) {
+      throw new ApiError(400, 'annualDurationDays must be between 1 and 3650');
+    }
+    updates.annualDurationDays = val;
+  }
+  if (enforcePremiumGate !== undefined) {
+    updates.enforcePremiumGate = Boolean(enforcePremiumGate);
+  }
+
+  const saved = updateAppSettings(updates);
+  logAdminAction(req.user, 'PREMIUM_SETTINGS_UPDATED', 'global', updates);
+  await flushDatabase();
+  return sendResponse(res, 200, saved, 'Premium settings updated successfully');
 });
 
 const listAllTransactions = asyncHandler(async (req, res) => {
@@ -386,6 +487,8 @@ module.exports = {
   toggleUserBlock,
   updateUserKycStatus,
   updateUserPlusMembership,
+  getPremiumSettings,
+  updatePremiumSettings,
   listAllTransactions,
   listAllTickets,
   updateSupportTicket,

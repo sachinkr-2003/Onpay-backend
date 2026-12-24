@@ -13,28 +13,34 @@ const {
   getUserNotifications,
   getUserRewards,
   getAllUsers,
+  getAppSettings,
+  syncUserPlusStatus,
+  getMobileTransactionQuota,
 } = require('../models/store.model');
 const { getDailyTransferTotal, getDailyUpiLimit } = require('../services/payment.service');
 
 const getDashboardState = asyncHandler(async (req, res) => {
-  const primaryBank = getPrimaryBank(req.user.id);
-  const banks = getUserBanks(req.user.id);
-  const contacts = getUserContacts(req.user.id);
-  const transactions = getUserTransactions(req.user.id);
-  const notifications = getUserNotifications(req.user.id);
-  const dailyLimitUsed = getDailyTransferTotal(req.user.id);
-  const dailyLimitMax = getDailyUpiLimit(req.user);
+  const activeUser = syncUserPlusStatus(req.user);
+  const primaryBank = getPrimaryBank(activeUser.id);
+  const banks = getUserBanks(activeUser.id);
+  const contacts = getUserContacts(activeUser.id);
+  const transactions = getUserTransactions(activeUser.id);
+  const notifications = getUserNotifications(activeUser.id);
+  const dailyLimitUsed = getDailyTransferTotal(activeUser.id);
+  const dailyLimitMax = getDailyUpiLimit(activeUser);
+  const settings = getAppSettings();
+  const quota = getMobileTransactionQuota(activeUser);
 
   return sendResponse(
     res,
     200,
     {
-      user: sanitizeUser(req.user),
+      user: sanitizeUser(activeUser),
       primaryBank,
       banksCount: banks.length,
       totalBankBalance: primaryBank ? primaryBank.balance : 0,
-      walletBalance: req.user.walletBalance,
-      upiLiteBalance: req.user.upiLiteBalance,
+      walletBalance: activeUser.walletBalance,
+      upiLiteBalance: activeUser.upiLiteBalance,
       unreadNotifications: notifications.filter((n) => n.isUnread).length,
       recentContacts: contacts.filter((c) => c.isRecent).slice(0, 4),
       recentTransactions: transactions.slice(0, 5),
@@ -42,6 +48,19 @@ const getDashboardState = asyncHandler(async (req, res) => {
         dailyUsed: dailyLimitUsed,
         dailyMax: dailyLimitMax,
         dailyRemaining: Math.max(0, dailyLimitMax - dailyLimitUsed),
+        freeTxLimit: quota.freeLimit,
+        freeTxUsed: quota.usedCount,
+        freeTxRemaining: quota.remainingCount,
+        enforcePremiumGate: settings.enforcePremiumGate,
+        premiumRequired: quota.premiumRequired,
+      },
+      plusConfig: {
+        monthlyPrice: settings.monthlyPrice,
+        monthlyDurationDays: settings.monthlyDurationDays,
+        annualPrice: settings.annualPrice,
+        annualDurationDays: settings.annualDurationDays,
+        freeTransactionLimit: settings.freeTransactionLimit,
+        enforcePremiumGate: settings.enforcePremiumGate,
       },
     },
     'User dashboard state fetched'
