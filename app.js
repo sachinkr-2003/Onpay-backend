@@ -21,8 +21,8 @@ app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
 
 const apiLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 300,
+  windowMs: env.rateLimitWindowMs,
+  max: env.rateLimitMax,
   standardHeaders: true,
   legacyHeaders: false,
   message: {

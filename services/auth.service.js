@@ -1,4 +1,5 @@
 const bcrypt = require('bcryptjs');
+const env = require('../config/env');
 const ApiError = require('../utils/ApiError');
 const { getInitials, generateId, generateTransactionId, formatOnPayDate } = require('../utils/helpers');
 const { signAccessToken, generateRefreshToken } = require('./token.service');
@@ -27,7 +28,9 @@ const {
 function issueAuthSession(user) {
   const accessToken = signAccessToken(user);
   const refreshToken = generateRefreshToken();
-  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+  const expiresAt = new Date(
+    Date.now() + env.refreshTokenDays * 24 * 60 * 60 * 1000
+  ).toISOString();
 
   saveRefreshToken({
     id: generateId('rt'),

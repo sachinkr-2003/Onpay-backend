@@ -83,7 +83,7 @@ function enqueueMongoSync(forceAll = false) {
 }
 
 async function initDatabase() {
-  const useLocalOnly = process.env.USE_LOCAL_STORE_ONLY === 'true';
+  const useLocalOnly = env.useLocalStoreOnly;
 
   if (env.mongoUri && !useLocalOnly) {
     try {

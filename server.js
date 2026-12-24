@@ -5,9 +5,9 @@ const app = require('./app');
 async function startServer() {
   await initDatabase();
 
-  const server = app.listen(env.port, '0.0.0.0', () => {
+  const server = app.listen(env.port, env.host, () => {
     console.log(`[${env.appName}] Server running in ${env.nodeEnv} mode on port ${env.port}`);
-    console.log(`[${env.appName}] Base API URL: http://0.0.0.0:${env.port}${env.apiPrefix}`);
+    console.log(`[${env.appName}] Base API URL: http://${env.host}:${env.port}${env.apiPrefix}`);
   });
 
   const shutdown = async (signal) => {
