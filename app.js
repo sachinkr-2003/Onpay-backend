@@ -8,6 +8,7 @@ const { notFoundHandler, errorHandler } = require('./middlewares/error.middlewar
 const apiRoutes = require('./routes');
 
 const app = express();
+app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(

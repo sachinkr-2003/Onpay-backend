@@ -8,6 +8,7 @@ const env = {
   port: Number(process.env.PORT) || 5000,
   nodeEnv: process.env.NODE_ENV || 'development',
   appName: process.env.APP_NAME || 'ONEPAY-API',
+  publicUrl: process.env.PUBLIC_URL || 'https://onpay-backend.onrender.com',
   apiPrefix: process.env.API_PREFIX || '/api/v1',
   corsOrigin: process.env.CORS_ORIGIN || '*',
   jwtSecret: process.env.JWT_SECRET || 'onepay_dev_secret_key',
